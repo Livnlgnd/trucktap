@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Secure checkout | TruckTap</title>
+    <meta name="robots" content="noindex" />
+    <style>
+      :root { font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #fff7ed; color: #1c1917; }
+      main { width: min(460px, calc(100% - 32px)); border: 1px solid #fed7aa; border-radius: 24px; background: #fff; padding: 32px; box-shadow: 0 20px 50px -30px rgb(28 25 23 / 0.35); text-align: center; }
+      h1 { margin: 0 0 8px; font-size: 24px; }
+      p { margin: 0 0 20px; color: #57534e; line-height: 1.6; }
+      .spinner { width: 34px; height: 34px; margin: 0 auto 20px; border: 3px solid #fed7aa; border-top-color: #c2410c; border-radius: 50%; animation: spin 0.8s linear infinite; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      a { color: #c2410c; font-weight: 700; }
+      #error { color: #b91c1c; font-weight: 600; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="spinner" id="spinner"></div>
+      <h1>Opening secure checkout</h1>
+      <p id="status">Connecting to Polar…</p>
+      <p id="error" hidden></p>
+      <p><a href="./pricing.html" id="back">Back to pricing</a></p>
+    </main>
+    <script>
+      const CHECKOUT_API = 'https://keytrack-license.joshua-c77.workers.dev/api/polar/checkout'
+      const SUCCESS_URL = 'https://trucktap.net/license.html?checkout_id={CHECKOUT_ID}'
+      const POLAR_EMBED_SRC = 'https://cdn.jsdelivr.net/npm/@polar-sh/checkout@0.6.1/dist/embed.global.js'
+
+      function loadPolarEmbed() {
+        if (window.Polar?.EmbedCheckout) return Promise.resolve(window.Polar.EmbedCheckout)
+        return new Promise((resolve, reject) => {
+          let script = document.querySelector('script[data-polar-embed]')
+          if (!script) {
+            script = document.createElement('script')
+            script.src = POLAR_EMBED_SRC
+            script.async = true
+            script.dataset.polarEmbed = 'true'
+            document.head.appendChild(script)
+          }
+          script.addEventListener('load', () => {
+            if (window.Polar?.EmbedCheckout) resolve(window.Polar.EmbedCheckout)
+            else reject(new Error('Polar checkout did not load.'))
+          })
+          script.addEventListener('error', () => reject(new Error('Polar checkout did not load.')))
+        })
+      }
+
+      const PRODUCTS = {
+        starter: 'trucktap_starter',
+        standard: 'trucktap_standard',
+        advanced: 'trucktap_advanced',
+        'team-sync': 'trucktap_teamsync',
+        teamsync: 'trucktap_teamsync',
+      }
+
+      const params = new URLSearchParams(window.location.search)
+      const requested = params.get('plan') || ''
+      const productKey = PRODUCTS[requested]
+      const status = document.getElementById('status')
+      const errorBox = document.getElementById('error')
+      const spinner = document.getElementById('spinner')
+
+      async function start() {
+        if (!productKey) {
+          window.location.replace('./pricing.html')
+          return
+        }
+        try {
+          const response = await fetch(CHECKOUT_API, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              product_key: productKey,
+              success_url: SUCCESS_URL,
+              embed_origin: window.location.origin,
+            }),
+          })
+          const payload = await response.json().catch(() => ({}))
+          if (!response.ok || !payload.url) {
+            throw new Error(payload.error || 'Checkout could not start.')
+          }
+          status.textContent = 'Opening secure checkout…'
+          try {
+            const EmbedCheckout = await loadPolarEmbed()
+            await EmbedCheckout.create(payload.url, { theme: 'light' })
+          } catch {
+            window.location.assign(payload.url)
+          }
+        } catch (error) {
+          spinner.hidden = true
+          status.hidden = true
+          errorBox.hidden = false
+          errorBox.textContent =
+            error instanceof Error ? error.message : 'Checkout could not start.'
+        }
+      }
+
+      start()
+    </script>
+  </body>
+</html>
